@@ -1,8 +1,12 @@
+import smtplib
 from datetime import datetime, timedelta, date, time
+from email.mime.text import MIMEText
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from app.config import settings
 from app.models.user import User, UserRole
 from app.models.pickup_log import PickupLog, PickupStatus
 from app.models.reminder import Reminder, ReminderChannel, ReminderStatus
@@ -74,13 +78,40 @@ async def dispatch_reminders(db: AsyncSession) -> int:
 
 async def send_pending_reminders(db: AsyncSession) -> int:
     result = await db.execute(
-        select(Reminder).where(Reminder.status == ReminderStatus.pending)
+        select(Reminder)
+        .options(selectinload(Reminder.user), selectinload(Reminder.pickup_log))
+        .where(Reminder.status == ReminderStatus.pending)
     )
     reminders = result.scalars().all()
 
+    if not reminders:
+        return 0
+
     count = 0
     for reminder in reminders:
+        user = reminder.user
+        pickup = reminder.pickup_log
+        if not user or not pickup:
+            continue
+
         try:
+            msg = MIMEText(
+                f"Hello {user.username},\n\n"
+                f"This is a reminder that your {pickup.waste_type} waste pickup "
+                f"is scheduled today ({pickup.date}) between "
+                f"{pickup.time_window_start} and {pickup.time_window_end}.\n\n"
+                f"Please place your waste out on time.\n\n"
+                f"Thank you,\nGarbage Collector Team"
+            )
+            msg["Subject"] = f"Waste Pickup Reminder - {pickup.date}"
+            msg["From"] = settings.REMINDER_FROM_EMAIL
+            msg["To"] = user.email
+
+            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
+                server.starttls()
+                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                server.send_message(msg)
+
             reminder.status = ReminderStatus.sent
             reminder.sent_at = datetime.utcnow()
             count += 1
@@ -92,12 +123,12 @@ async def send_pending_reminders(db: AsyncSession) -> int:
                 "status": "sent",
                 "sent_at": datetime.utcnow().isoformat(),
             })
-        except Exception:
+        except Exception as e:
             reminder.status = ReminderStatus.failed
             await insert_one(COLLECTION_REMINDER_LOGS, {
                 "reminder_id": str(reminder.id),
                 "status": "failed",
-                "error": str(Exception),
+                "error": str(e),
             })
 
     await db.commit()
