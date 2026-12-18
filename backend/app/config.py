@@ -1,10 +1,12 @@
 from pathlib import Path
-from pydantic_settings import BaseSettings
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = "postgresql+asyncpg://localhost:5432/garbage_collector"
-    SECRET_KEY: str = "change-this-to-a-long-random-secret-key-in-production"
+    DATABASE_URL: str
+    SECRET_KEY: str = Field(min_length=32)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
@@ -20,7 +22,11 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     REMINDER_FROM_EMAIL: str = "noreply@garbagecollector.local"
 
-    model_config = {"env_file": str(Path(__file__).parent.parent / ".env"), "env_file_encoding": "utf-8"}
+    model_config = SettingsConfigDict(
+        env_file=str(Path(__file__).parent.parent / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 settings = Settings()
