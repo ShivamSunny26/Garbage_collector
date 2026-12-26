@@ -3,13 +3,15 @@ import math
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_, update
+from sqlalchemy import select, or_, update, exists
 
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_citizen_user, get_collector_user
 from app.models.user import User, UserRole
 from app.models.zone import Zone
 from app.models.service_request import ServiceRequest, RequestStatus
+from app.models.dispatch import PickupBatchRequest
+from app.services.dispatch_service import generate_pickup_batches
 from app.services.location import resolve_zone
 from app.schemas.service_request import (
     ServiceRequestCreate, ServiceRequestOut, ServiceRequestBrowseOut,
@@ -69,6 +71,10 @@ async def raise_request(
         expires_at=datetime.utcnow() + timedelta(minutes=5),
     )
     db.add(request)
+    await db.flush()
+
+    # Generate any newly completed nearby cluster in the same transaction.
+    await generate_pickup_batches(db)
     await db.commit()
     await db.refresh(request)
 
@@ -146,6 +152,12 @@ async def browse_requests(
         ServiceRequest.status == RequestStatus.pending,
         ServiceRequest.zone_id == current_user.zone_id,
         ServiceRequest.expires_at > datetime.utcnow(),
+        ~exists(
+            select(PickupBatchRequest.request_id).where(
+                PickupBatchRequest.request_id == ServiceRequest.id,
+                PickupBatchRequest.removed_at.is_(None),
+            )
+        ),
     )
 
     result = await db.execute(query.order_by(ServiceRequest.created_at.desc()))
@@ -197,6 +209,18 @@ async def accept_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found in your assigned zone")
     if req.status != RequestStatus.pending:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Request is no longer pending")
+
+    active_batch = await db.execute(
+        select(PickupBatchRequest.batch_id).where(
+            PickupBatchRequest.request_id == req.id,
+            PickupBatchRequest.removed_at.is_(None),
+        )
+    )
+    if active_batch.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This request is part of a pickup batch and must be accepted through its batch offer",
+        )
 
     now = datetime.utcnow()
     if req.expires_at <= now:
