@@ -3,7 +3,7 @@ import math
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, update
 
 from app.database import get_db
 from app.auth.dependencies import get_current_user, get_citizen_user, get_collector_user
@@ -142,12 +142,22 @@ async def browse_requests(
     if not current_user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is suspended")
 
-    query = select(ServiceRequest).where(ServiceRequest.status == RequestStatus.pending)
+    if not current_user.zone_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your collector account is not assigned to a service zone")
 
     if zone_id:
-        query = query.where(ServiceRequest.zone_id == uuid.UUID(zone_id))
-    elif current_user.zone_id:
-        query = query.where(ServiceRequest.zone_id == current_user.zone_id)
+        try:
+            requested_zone_id = uuid.UUID(zone_id)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid zone_id")
+        if requested_zone_id != current_user.zone_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot browse requests outside your assigned zone")
+
+    query = select(ServiceRequest).where(
+        ServiceRequest.status == RequestStatus.pending,
+        ServiceRequest.zone_id == current_user.zone_id,
+        ServiceRequest.expires_at > datetime.utcnow(),
+    )
 
     result = await db.execute(query.order_by(ServiceRequest.created_at.desc()))
     requests = result.scalars().all()
@@ -189,24 +199,45 @@ async def accept_request(
     if not current_user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your account is suspended")
 
-    result = await db.execute(
-        select(ServiceRequest).where(
-            ServiceRequest.id == request_id,
-            ServiceRequest.status == RequestStatus.pending,
-        )
-    )
-    req = result.scalar_one_or_none()
-    if not req:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found or already taken")
+    if not current_user.zone_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your collector account is not assigned to a service zone")
 
-    if req.expires_at < datetime.utcnow():
-        req.status = RequestStatus.expired
+    lookup = await db.execute(select(ServiceRequest).where(ServiceRequest.id == request_id))
+    req = lookup.scalar_one_or_none()
+    if not req or req.zone_id != current_user.zone_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found in your assigned zone")
+
+    now = datetime.utcnow()
+    if req.expires_at <= now:
+        await db.execute(
+            update(ServiceRequest)
+            .where(ServiceRequest.id == request_id, ServiceRequest.status == RequestStatus.pending)
+            .values(status=RequestStatus.expired)
+        )
         await db.commit()
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Request has expired")
 
-    req.status = RequestStatus.accepted
-    req.accepted_by = current_user.id
-    req.accepted_at = datetime.utcnow()
+    # Conditional UPDATE makes acceptance atomic: concurrent collectors cannot claim the same request.
+    accepted = await db.execute(
+        update(ServiceRequest)
+        .where(
+            ServiceRequest.id == request_id,
+            ServiceRequest.zone_id == current_user.zone_id,
+            ServiceRequest.status == RequestStatus.pending,
+            ServiceRequest.expires_at > now,
+        )
+        .values(
+            status=RequestStatus.accepted,
+            accepted_by=current_user.id,
+            accepted_at=now,
+        )
+        .returning(ServiceRequest)
+    )
+    req = accepted.scalar_one_or_none()
+    if not req:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Request was already taken or is no longer available")
+
     await db.commit()
     await db.refresh(req)
 
