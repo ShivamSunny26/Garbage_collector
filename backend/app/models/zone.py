@@ -24,3 +24,5 @@ class Zone(Base):
     schedules = relationship("PickupSchedule", back_populates="zone", cascade="all, delete-orphan")
     pickup_logs = relationship("PickupLog", back_populates="zone", cascade="all, delete-orphan")
     service_requests = relationship("ServiceRequest", back_populates="zone")
+    collectors = relationship("User", secondary="collector_zone_assignments", back_populates="assigned_zones")
+    pickup_batches = relationship("PickupBatch", back_populates="zone")

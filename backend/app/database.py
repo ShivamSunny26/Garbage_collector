@@ -88,6 +88,7 @@ async def init_db():
         from app.models.reminder import Reminder
         from app.models.service_request import ServiceRequest
         from app.models.subscription import SubscriptionPlan, UserSubscription
+        from app.models.dispatch import PickupBatch, PickupBatchRequest, BatchOffer, RequestStatusHistory
         await conn.run_sync(Base.metadata.create_all)
 
         existing = {}

@@ -35,3 +35,7 @@ class User(Base):
     service_requests = relationship("ServiceRequest", back_populates="customer", foreign_keys="ServiceRequest.customer_id")
     accepted_requests = relationship("ServiceRequest", back_populates="picker", foreign_keys="ServiceRequest.accepted_by")
     subscription = relationship("UserSubscription", back_populates="user", uselist=False)
+    assigned_zones = relationship("Zone", secondary="collector_zone_assignments", back_populates="collectors")
+    accepted_batches = relationship("PickupBatch", back_populates="collector", foreign_keys="PickupBatch.accepted_by")
+    batch_offers = relationship("BatchOffer", back_populates="collector")
+    request_status_changes = relationship("RequestStatusHistory", back_populates="actor")
