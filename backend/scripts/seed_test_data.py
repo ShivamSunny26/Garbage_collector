@@ -111,8 +111,12 @@ async def seed() -> None:
         print("These credentials are test-only; never reuse them outside this local database.")
 
 
-if __name__ == "__main__":
+async def main() -> None:
     try:
-        asyncio.run(seed())
+        await seed()
     finally:
-        asyncio.run(engine.dispose())
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
