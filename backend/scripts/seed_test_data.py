@@ -4,7 +4,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 import app.models  # noqa: F401 - register all SQLAlchemy models
 from app.auth.jwt import hash_password
@@ -15,12 +15,20 @@ from app.models.zone import Zone
 from app.services.dispatch_service import generate_pickup_batches
 
 
+TEST_DATABASE_NAME = "ecocollect_test"
 TEST_PASSWORD = "TestPass123!"
 ZONE_NAME = "Test Zone - EcoCollect"
 
 
 async def seed() -> None:
     async with async_session() as db:
+        connected_database = await db.scalar(text("SELECT current_database()"))
+        if connected_database != TEST_DATABASE_NAME:
+            raise RuntimeError(
+                f"Refusing to seed database '{connected_database}'. "
+                f"Set DATABASE_URL to the dedicated '{TEST_DATABASE_NAME}' database first."
+            )
+
         existing = await db.execute(
             select(User.id).where(User.email == "citizen01@ecocollect.test")
         )
@@ -45,7 +53,6 @@ async def seed() -> None:
         db.add(zone)
         await db.flush()
 
-        collectors = []
         for index in range(1, 3):
             collector = User(
                 username=f"test_collector_{index}",
@@ -59,7 +66,6 @@ async def seed() -> None:
                 longitude=77.0,
             )
             collector.assigned_zones.append(zone)
-            collectors.append(collector)
             db.add(collector)
 
         citizens = []
@@ -102,6 +108,7 @@ async def seed() -> None:
         await db.commit()
 
         print("EcoCollect fake test data created.")
+        print(f"Database: {connected_database}")
         print(f"Zone: {ZONE_NAME}")
         print("Collectors: collector01@ecocollect.test, collector02@ecocollect.test")
         print("Citizens: citizen01@ecocollect.test through citizen07@ecocollect.test")
