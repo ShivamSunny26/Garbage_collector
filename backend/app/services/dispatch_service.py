@@ -103,6 +103,7 @@ async def generate_pickup_batches(
 
     Row-level SKIP LOCKED prevents concurrent dispatch workers from selecting the
     same requests. The active-membership unique index is the final duplicate guard.
+    The caller owns the transaction and must commit or roll it back.
     """
     dispatch_time = now or datetime.utcnow()
     pickup_at = dispatch_time + timedelta(minutes=PICKUP_LEAD_MINUTES)
@@ -176,7 +177,5 @@ async def generate_pickup_batches(
                 # Another worker may have claimed one of these requests first.
                 # The partial unique index rolls back this batch's savepoint.
                 continue
-
-        await db.commit()
 
     return created_batch_ids
