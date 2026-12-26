@@ -71,11 +71,11 @@ async def raise_request(
         expires_at=datetime.utcnow() + timedelta(minutes=5),
     )
     db.add(request)
-    await db.commit()
-    await db.refresh(request)
+    await db.flush()
 
-    # Every new request can complete a nearby cluster and trigger batch generation.
+    # Generate any newly completed nearby cluster in the same transaction.
     await generate_pickup_batches(db)
+    await db.commit()
     await db.refresh(request)
 
     return ServiceRequestOut.model_validate(request)
