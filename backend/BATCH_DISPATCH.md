@@ -17,10 +17,10 @@ The batch schema is an additive layer over the existing `service_requests` table
 - The grouping algorithm is deterministic greedy clustering in request creation order.
 - A candidate joins only when it is within 2 km of **every** existing member, not just the seed request or cluster centroid.
 - Batches contain 2–5 requests. A lone request stays pending until another nearby request arrives.
-- Citizen request creation invokes the grouping service after the new request is committed.
+- Citizen request creation invokes the grouping service before commit, so the request and any resulting batch memberships are persisted atomically.
 - Requests already in an active batch are excluded from future grouping.
 - When a request is grouped, its request expiry is extended to the shared pickup timestamp. Collector-offer expiry will be tracked separately.
-- PostgreSQL row locks with `SKIP LOCKED` reduce overlapping work across concurrent dispatch workers. The partial unique active-membership index remains the final duplicate guard.
+- PostgreSQL row locks with `SKIP LOCKED` reduce overlapping work across concurrent dispatch workers. The partial unique active-membership index remains the final duplicate guard. The service leaves commit/rollback to its caller.
 - The legacy single-request collector browse endpoint hides batched requests, and the legacy single-request accept endpoint rejects them. This prevents a collector from claiming one member outside the batch workflow.
 
 ## Tables
