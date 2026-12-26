@@ -7,9 +7,7 @@ class UserRegister(BaseModel):
     username: str
     email: EmailStr
     password: str
-    role: str = "citizen"
     phone: str | None = None
-    zone_id: str | None = None
     latitude: float | None = None
     longitude: float | None = None
 
