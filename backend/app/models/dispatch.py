@@ -63,6 +63,7 @@ class PickupBatch(Base):
     __table_args__ = (
         CheckConstraint("max_requests >= 1 AND max_requests <= 5", name="ck_batch_max_requests"),
         CheckConstraint("max_distance_km > 0 AND max_distance_km <= 2", name="ck_batch_max_distance"),
+        CheckConstraint("pickup_at >= created_at AND pickup_at <= created_at + INTERVAL '30 minutes'", name="ck_batch_pickup_window"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -124,6 +125,12 @@ class BatchOffer(Base):
             "batch_id",
             unique=True,
             postgresql_where=text("status = 'pending'"),
+        ),
+        Index(
+            "uq_accepted_offer_per_batch",
+            "batch_id",
+            unique=True,
+            postgresql_where=text("status = 'accepted'"),
         ),
     )
 
