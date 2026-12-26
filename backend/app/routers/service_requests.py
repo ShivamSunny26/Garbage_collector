@@ -10,7 +10,6 @@ from app.auth.dependencies import get_current_user, get_citizen_user, get_collec
 from app.models.user import User, UserRole
 from app.models.zone import Zone
 from app.models.service_request import ServiceRequest, RequestStatus
-from app.models.subscription import UserSubscription
 from app.services.location import resolve_zone
 from app.schemas.service_request import (
     ServiceRequestCreate, ServiceRequestOut, ServiceRequestBrowseOut,
@@ -47,16 +46,6 @@ async def raise_request(
     zone = zone_result.scalar_one_or_none()
     if not zone:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Zone not found or inactive")
-
-    sub_result = await db.execute(
-        select(UserSubscription).where(
-            UserSubscription.user_id == current_user.id,
-            UserSubscription.is_active == True,
-            UserSubscription.end_date > datetime.utcnow(),
-        )
-    )
-    if not sub_result.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Active subscription required")
 
     existing = await db.execute(
         select(ServiceRequest).where(
@@ -206,6 +195,8 @@ async def accept_request(
     req = lookup.scalar_one_or_none()
     if not req or req.zone_id != current_user.zone_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found in your assigned zone")
+    if req.status != RequestStatus.pending:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Request is no longer pending")
 
     now = datetime.utcnow()
     if req.expires_at <= now:
