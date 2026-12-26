@@ -39,3 +39,5 @@ class ServiceRequest(Base):
     customer = relationship("User", back_populates="service_requests", foreign_keys=[customer_id])
     picker = relationship("User", back_populates="accepted_requests", foreign_keys=[accepted_by])
     zone = relationship("Zone", back_populates="service_requests")
+    batch_memberships = relationship("PickupBatchRequest", back_populates="service_request")
+    status_history = relationship("RequestStatusHistory", back_populates="service_request", cascade="all, delete-orphan")
