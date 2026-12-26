@@ -1,4 +1,3 @@
-import uuid
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,24 +22,18 @@ async def register(body: UserRegister, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.username == body.username))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
-    try:
-        role = UserRole(body.role)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role")
-
     zone_id = None
     if body.latitude is not None and body.longitude is not None:
         resolved = await resolve_zone(db, body.latitude, body.longitude)
         if resolved:
             zone_id = resolved
-    elif body.zone_id:
-        zone_id = uuid.UUID(body.zone_id)
 
     user = User(
         username=body.username,
         email=body.email,
         hashed_password=hash_password(body.password),
-        role=role,
+        # Public self-registration is citizen-only. Privileged accounts are provisioned by admins.
+        role=UserRole.citizen,
         phone=body.phone,
         zone_id=zone_id,
         latitude=body.latitude,
